@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Valence en direct · bus Citéa en 3D</title>
+<meta name="description" content="Les bus Citéa de Valence et Romans en direct sur une carte 3D : position GPS, retards, prochains passages, stations Libélo.">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<link rel="stylesheet" href="apple.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map" aria-label="Carte des bus"></div>
+
+<header class="hud glass" id="hud">
+  <div class="hud-top">
+    <h1 class="headline">Valence en direct</h1>
+    <span class="clock" id="clock">--:--</span>
+  </div>
+  <p class="footnote secondary" id="count">Chargement…</p>
+</header>
+
+<nav class="dock glass" aria-label="Commandes">
+  <button class="dock-btn" id="btnLines" aria-haspopup="dialog">
+    <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Lignes</span>
+  </button>
+  <button class="dock-btn" id="btnBike" aria-pressed="false">
+    <svg viewBox="0 0 24 24"><circle cx="6" cy="16" r="3.5"/><circle cx="18" cy="16" r="3.5"/><path d="M6 16l4-8h5l3 8M9 8h3M14 8l-4 8"/></svg><span>Libélo</span>
+  </button>
+  <button class="dock-btn" id="btn3d" aria-pressed="true">
+    <svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg><span>3D</span>
+  </button>
+  <button class="dock-btn" id="btnMe">
+    <svg viewBox="0 0 24 24"><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg><span>Moi</span>
+  </button>
+</nav>
+
+<section class="sheet glass-sheet" id="sheet" role="dialog" aria-modal="false" aria-labelledby="sheetTitle">
+  <div class="sheet-grip" id="grip"></div>
+  <button class="close" id="close" aria-label="Fermer">
+    <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  </button>
+  <div id="sheetBody"></div>
+</section>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
