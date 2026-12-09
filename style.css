@@ -184,3 +184,10 @@ body.in-cab #map { cursor: grab; }
 .cab-exit svg { width: 16px; height: 16px; stroke-width: 2.4; }
 .cab-hint { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(21vh + 10px); margin: 0; color: rgba(255,255,255,.85); text-shadow: 0 1px 4px rgba(0,0,0,.6); animation: fadeHint 4s forwards; }
 @keyframes fadeHint { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+
+/* Appli installable */
+.app-ic { width: 52px; height: 52px; border-radius: 12px; flex: none; }
+.steps { margin: 14px 0 6px; padding-left: 22px; font: 400 16px/24px var(--font); }
+.steps li { margin: 6px 0; }
+.inl { width: 18px; height: 18px; vertical-align: -3px; fill: none; stroke: var(--blue, #0a84ff); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+@media (display-mode: standalone) { .maplibregl-ctrl-bottom-right { margin-bottom: env(safe-area-inset-bottom); } }

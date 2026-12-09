@@ -683,6 +683,7 @@ function refreshSheet() {
   else if (sheetKind === "stop") body.innerHTML = stopHtml(sheetArg);
   else if (sheetKind === "lines") return; // contenu fixe
   else if (sheetKind === "bike") body.innerHTML = bikeHtml(sheetArg);
+  else if (sheetKind === "install") body.innerHTML = installHtml();
 }
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const badge = (r, big) => `<span class="badge${big ? " big" : ""}" style="background:${routeColor(r)};color:${routeText(r)}">${esc(routeName(r))}</span>`;
@@ -950,6 +951,33 @@ function bindUi() {
 }
 Object.assign(window, { enterCab, toggleFollow, openStop, focusBus, toggleLine, setAll, showLine, pickStop, pickLine });
 
+// ---------- Appli installable ----------
+// Chrome/Edge (PC, Android) : vraie invite d'installation. iPhone : Safari n'en a pas, on explique le geste.
+const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const isIos = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+let installEvt = null;
+function bindInstall() {
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch((e) => console.warn("SW", e));
+  if (standalone) return;
+  addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; $("rowInstall").hidden = false; });
+  addEventListener("appinstalled", () => { $("rowInstall").hidden = true; installEvt = null; });
+  if (isIos) $("rowInstall").hidden = false;
+  $("rowInstall").onclick = async () => {
+    if (installEvt) { installEvt.prompt(); const r = await installEvt.userChoice; if (r.outcome === "accepted") $("rowInstall").hidden = true; installEvt = null; return; }
+    openSheet("install");
+  };
+}
+function installHtml() {
+  const share = `<svg class="inl" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M6 11v9h12v-9"/></svg>`;
+  return `<div class="dest"><img src="icons/apple-180.png" alt="" class="app-ic"><div><div class="footnote secondary">Appli web</div><h2 class="title-3">Installer Valence en direct</h2></div></div>
+    <ol class="steps">
+      <li>Ouvre ce site dans <b>Safari</b>.</li>
+      <li>Touche ${share} <b>Partager</b> en bas de l'écran.</li>
+      <li>Choisis <b>Sur l'écran d'accueil</b>, puis <b>Ajouter</b>.</li>
+    </ol>
+    <p class="note">L'icône s'ouvre ensuite en plein écran, sans barre d'adresse, comme une appli.</p>`;
+}
+
 // ---------- Démarrage ----------
 async function start() {
   B = await (await fetch("data/base.json")).json();
@@ -964,6 +992,7 @@ async function start() {
   const p = paris(clockNow());
   await loadDay(p);
   bindUi();
+  bindInstall();
   initMap();
   map.once("load", () => { applyFilter(); bindCab(); });
   fetchTU(); fetchVP();

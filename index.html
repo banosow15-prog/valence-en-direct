@@ -9,7 +9,11 @@
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Valence bus">
+<meta name="mobile-web-app-capable" content="yes">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-180.png">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="apple.css">
 <link rel="stylesheet" href="style.css">
@@ -56,6 +60,10 @@
         <span class="lbl"><b>Scolaires</b> <span class="sub">· circuits des élèves</span></span>
         <input type="checkbox" class="switch" id="tgSchool">
       </label>
+      <button class="row" id="rowInstall" hidden>
+        <svg class="ic" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
+        <span class="lbl"><b>Installer l'appli</b> <span class="sub">· sur l'écran d'accueil</span></span><svg class="chev" viewBox="0 0 24 24" style="transform:rotate(-90deg)"><path d="M7 10l5 5 5-5"/></svg>
+      </button>
     </div>
     <p class="count" id="count">Chargement…</p>
   </div>
