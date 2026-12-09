@@ -427,7 +427,7 @@ function initMap() {
     map.on("styleimagemissing", (e) => { if (e.id.startsWith("cap-")) map.addImage(e.id, capsule("#" + e.id.slice(4)), { pixelRatio: 2 }); });
     map.addLayer({ id: "bus-cap", type: "symbol", source: "bus", maxzoom: 15.4,
       layout: { "icon-image": ["concat", "cap-", ["get", "cc"]], "icon-rotate": ["-", ["get", "brg"], 90], "icon-rotation-alignment": "map", "icon-pitch-alignment": "map",
-        "icon-allow-overlap": true, "icon-ignore-placement": true, "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.5, 13, 0.8, 15, 1.1],
+        "icon-allow-overlap": true, "icon-ignore-placement": true, "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.55, 13, 0.95, 15, 1.25],
         "symbol-sort-key": ["get", "g"] },
       paint: { "icon-opacity": ["interpolate", ["linear"], ["zoom"], 14.9, ["case", ["==", ["get", "g"], 1], 1, 0.7], 15.4, 0] } });
     map.addLayer({ id: "bus-nom", type: "symbol", source: "busnom", minzoom: 14.8,
@@ -485,8 +485,11 @@ function applyFilter() {
   const vis = B.routes.map((_, i) => i).filter((i) => !hidden.has(i));
   map.setFilter("lignes", ["in", ["get", "r"], ["literal", vis]]);
   localStorage.setItem("vd-hidden", JSON.stringify([...hidden]));
-  const all = B.routes.length, shown = all - hidden.size;
-  $("linesState").textContent = !hidden.size ? "toutes" : !shown ? "aucune" : shown + "/" + all;
+  // Compté en lignes (noms), pas en identifiants GTFS : une ligne en a souvent plusieurs.
+  const names = new Map();
+  B.routes.forEach((r, i) => { if (r[3] !== "s" && B.shapeRoute.includes(i)) names.set(r[0], (names.get(r[0]) || false) || !hidden.has(i)); });
+  const all = names.size, shown = [...names.values()].filter(Boolean).length;
+  $("linesState").textContent = shown === all ? "toutes" : !shown ? "aucune" : shown + "/" + all;
   const sch = B.routes.map((r, i) => (r[3] === "s" ? i : -1)).filter((i) => i >= 0);
   $("tgSchool").checked = sch.some((i) => !hidden.has(i));
 }
