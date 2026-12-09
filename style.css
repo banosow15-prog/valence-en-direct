@@ -111,7 +111,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 /* À bord : cadre du pare-brise, tableau de bord et girouette */
 .cab { display: none; position: fixed; inset: 0; z-index: 7; pointer-events: none; }
 body.in-cab .cab { display: block; }
-body.in-cab .dock, body.in-cab .sheet, body.in-cab .maplibregl-ctrl-bottom-right { display: none; }
+body.in-cab .dock, body.in-cab .sheet, body.in-cab .hud, body.in-cab .maplibregl-ctrl-bottom-right { display: none; }
 body.in-cab #map { cursor: grab; }
 .cab-roof { position: absolute; left: 0; right: 0; top: 0; height: 9vh; background: linear-gradient(#0d0f12, #1b1e23 80%, rgba(27,30,35,0)); }
 .cab-pillar { position: absolute; top: 0; bottom: 0; width: 4.5vw; min-width: 22px; background: linear-gradient(90deg, #0d0f12, #22262c); }
@@ -131,4 +131,3 @@ body.in-cab #map { cursor: grab; }
 .cab-exit svg { width: 16px; height: 16px; stroke-width: 2.4; }
 .cab-hint { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(21vh + 10px); margin: 0; color: rgba(255,255,255,.85); text-shadow: 0 1px 4px rgba(0,0,0,.6); animation: fadeHint 4s forwards; }
 @keyframes fadeHint { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
-@media (max-width: 640px) { body.in-cab .hud { right: 130px; } }

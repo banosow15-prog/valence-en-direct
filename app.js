@@ -573,6 +573,7 @@ function enterCab(key) {
   for (const h of ["dragPan", "dragRotate", "scrollZoom", "touchZoomRotate", "doubleClickZoom", "keyboard", "touchPitch"]) map[h].disable();
   map.setMaxPitch(85); map.setMaxZoom(22); map.setCenterClampedToGround(false);
   document.body.classList.add("in-cab");
+  map.setPaintProperty("lignes", "line-opacity", 0.35); map.setPaintProperty("ligne-sel", "line-opacity", 0.45);
   $("sheet").classList.remove("is-open");
   cabHud(v);
 }
@@ -581,6 +582,7 @@ function exitCab(msg) {
   const back = cab.saved, key = cab.key, here = lastList.find((x) => x.key === key);
   cab = null;
   document.body.classList.remove("in-cab");
+  map.setPaintProperty("lignes", "line-opacity", 0.75); map.setPaintProperty("ligne-sel", "line-opacity", 1);
   for (const h of ["dragPan", "dragRotate", "scrollZoom", "touchZoomRotate", "doubleClickZoom", "keyboard", "touchPitch"]) map[h].enable();
   map.setCenterClampedToGround(true);
   map.jumpTo({ center: here ? [here.lon, here.lat] : back.center, zoom: here ? 16.6 : back.zoom, pitch: is3d ? 60 : 0, bearing: map.getBearing(), elevation: 0 });
