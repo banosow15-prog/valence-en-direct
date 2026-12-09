@@ -5,8 +5,18 @@
 const VP_URL = "https://proxy.transport.data.gouv.fr/resource/citea-valence-gtfs-rt-vehicle-position";
 const TU_URL = "https://proxy.transport.data.gouv.fr/resource/citea-valence-gtfs-rt-trip-update";
 const GBFS = "https://valence.publicbikesystem.net/customer/gbfs/v2/en/";
-const DARK = matchMedia("(prefers-color-scheme: dark)").matches;
-const STYLE = "https://tiles.openfreemap.org/styles/" + (DARK ? "dark" : "positron");
+const THEME = localStorage.getItem("vd-theme"); // null = suivre le système
+const DARK = THEME ? THEME === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+const STYLE = "https://tiles.openfreemap.org/styles/" + (DARK ? "dark" : "liberty");
+// Le thème choisi l'emporte sur celui du système : on réécrit les règles @media de la feuille.
+(function applyTheme() {
+  document.documentElement.style.colorScheme = DARK ? "dark" : "light";
+  if (!THEME) return;
+  for (const sh of document.styleSheets) {
+    let rules; try { rules = sh.cssRules; } catch { continue; }
+    for (const r of rules) if (r.media && /prefers-color-scheme:\s*dark/.test(r.media.mediaText)) r.media.mediaText = DARK ? "all" : "not all";
+  }
+})();
 const VP_EVERY = 15000, TU_EVERY = 30000, BIKE_EVERY = 60000;
 const GPS_STALE = 300; // s : au-delà, la position GPS n'est plus crue
 const BUS_L = 25, BUS_W = 6.2, BUS_H = 7.2; // bus de 12 m grossi ~2× pour rester lisible
@@ -361,7 +371,7 @@ function routeName(r) { return r == null ? "?" : B.routes[r][0] || "·"; }
 
 function initMap() {
   map = new maplibregl.Map({
-    container: "map", style: STYLE, center: [4.8925, 44.9330], zoom: 14.2, pitch: 58, bearing: -18,
+    container: "map", style: STYLE, center: [4.8925, 44.9330], zoom: 13.4, pitch: 0, bearing: 0,
     maxPitch: 75, attributionControl: { compact: true }, hash: false,
   });
   map.on("load", () => {
@@ -369,6 +379,7 @@ function initMap() {
       : { "sky-color": "#8cc3f2", "horizon-color": "#dfeefb", "fog-color": "#eef3f8", "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.7, "fog-ground-blend": 0.5 });
     const firstSymbol = map.getStyle().layers.find((l) => l.type === "symbol");
     const before = firstSymbol && firstSymbol.id;
+    if (map.getLayer("building-3d")) map.setLayoutProperty("building-3d", "visibility", "none");
     if (map.getLayer("building")) map.setPaintProperty("building", "fill-opacity", ["interpolate", ["linear"], ["zoom"], 13, 1, 14.5, 0]);
     map.addLayer({
       id: "bati-3d", type: "fill-extrusion", source: "openmaptiles", "source-layer": "building", minzoom: 13,
@@ -383,14 +394,14 @@ function initMap() {
 
     map.addSource("lignes", { type: "geojson", data: linesGeo() });
     map.addLayer({ id: "lignes", type: "line", source: "lignes", layout: { "line-join": "round", "line-cap": "round" },
-      paint: { "line-color": ["get", "c"], "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1.2, 14, 3, 17, 6], "line-opacity": 0.75 } });
+      paint: { "line-color": ["get", "c"], "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2, 13, 4, 16, 7, 18, 10], "line-opacity": 0.75 } });
     map.addLayer({ id: "ligne-sel", type: "line", source: "lignes", filter: ["==", ["get", "s"], -1], layout: { "line-join": "round", "line-cap": "round" },
-      paint: { "line-color": ["get", "c"], "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3, 14, 6, 17, 11], "line-opacity": 1 } });
+      paint: { "line-color": ["get", "c"], "line-width": ["interpolate", ["linear"], ["zoom"], 10, 4, 13, 7, 16, 11, 18, 14], "line-opacity": 1 } });
 
     map.addSource("arrets", { type: "geojson", data: stopsGeo() });
-    map.addLayer({ id: "arrets", type: "circle", source: "arrets", minzoom: 14,
-      paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 14, 2.5, 17, 6], "circle-color": DARK ? "#1c1c1e" : "#ffffff",
-        "circle-stroke-color": DARK ? "#8e8e93" : "#6e6e73", "circle-stroke-width": 1.5, "circle-pitch-alignment": "map" } });
+    map.addLayer({ id: "arrets", type: "circle", source: "arrets", minzoom: 12.5,
+      paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 12.5, 2, 14, 3.5, 17, 7], "circle-color": DARK ? "#1c1c1e" : "#ffffff",
+        "circle-stroke-color": DARK ? "#8e8e93" : "#3a3a3c", "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 12.5, 1, 16, 2], "circle-pitch-alignment": "map" } });
     map.addLayer({ id: "arrets-nom", type: "symbol", source: "arrets", minzoom: 16,
       layout: { "text-field": ["get", "n"], "text-font": ["Noto Sans Regular"], "text-size": 11, "text-offset": [0, 1.1], "text-anchor": "top", "text-optional": true },
       paint: { "text-color": DARK ? "#d1d1d6" : "#3a3a3c", "text-halo-color": DARK ? "#000" : "#fff", "text-halo-width": 1.4 } });
@@ -408,23 +419,23 @@ function initMap() {
     map.addSource("busnom", { type: "geojson", data: empty() });
     map.addLayer({ id: "bus-halo", type: "circle", source: "bus", filter: ["==", ["get", "sel"], 1],
       paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 13, 17, 26], "circle-color": ["get", "c"], "circle-opacity": 0.22, "circle-pitch-alignment": "map" } });
-    map.addLayer({ id: "bus-ombre", type: "fill", source: "bus3d", minzoom: 14.3, filter: ["==", ["get", "o"], 1],
+    map.addLayer({ id: "bus-ombre", type: "fill", source: "bus3d", minzoom: 15, filter: ["==", ["get", "o"], 1],
       paint: { "fill-color": "#000000", "fill-opacity": DARK ? 0.35 : 0.16, "fill-antialias": false } });
-    map.addLayer({ id: "bus-3d", type: "fill-extrusion", source: "bus3d", minzoom: 14.3, filter: ["!=", ["get", "o"], 1],
+    map.addLayer({ id: "bus-3d", type: "fill-extrusion", source: "bus3d", minzoom: 15, filter: ["!=", ["get", "o"], 1],
       paint: { "fill-extrusion-color": ["get", "c"], "fill-extrusion-height": ["get", "h"], "fill-extrusion-base": ["get", "b"],
-        "fill-extrusion-opacity": ["interpolate", ["linear"], ["zoom"], 14.3, 0, 14.8, 1], "fill-extrusion-vertical-gradient": false } });
-    map.addLayer({ id: "bus-pt", type: "circle", source: "bus", maxzoom: 15,
-      paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 4, 13, 8.5], "circle-color": ["get", "c"],
-        "circle-opacity": ["case", ["==", ["get", "g"], 1], 1, 0.55],
-        "circle-stroke-color": ["case", ["==", ["get", "g"], 1], "#ffffff", ["get", "c"]], "circle-stroke-width": ["case", ["==", ["get", "g"], 1], 2, 1],
-        "circle-stroke-opacity": ["interpolate", ["linear"], ["zoom"], 14, 1, 15, 0] } });
-    map.addLayer({ id: "bus-nom", type: "symbol", source: "busnom", minzoom: 12.5,
+        "fill-extrusion-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0, 15.4, 1], "fill-extrusion-vertical-gradient": false } });
+    map.on("styleimagemissing", (e) => { if (e.id.startsWith("cap-")) map.addImage(e.id, capsule("#" + e.id.slice(4)), { pixelRatio: 2 }); });
+    map.addLayer({ id: "bus-cap", type: "symbol", source: "bus", maxzoom: 15.4,
+      layout: { "icon-image": ["concat", "cap-", ["get", "cc"]], "icon-rotate": ["-", ["get", "brg"], 90], "icon-rotation-alignment": "map", "icon-pitch-alignment": "map",
+        "icon-allow-overlap": true, "icon-ignore-placement": true, "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.5, 13, 0.8, 15, 1.1],
+        "symbol-sort-key": ["get", "g"] },
+      paint: { "icon-opacity": ["interpolate", ["linear"], ["zoom"], 14.9, ["case", ["==", ["get", "g"], 1], 1, 0.7], 15.4, 0] } });
+    map.addLayer({ id: "bus-nom", type: "symbol", source: "busnom", minzoom: 14.8,
       layout: { "text-field": ["get", "n"], "text-font": ["Noto Sans Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 12.5, 9, 17, 13],
-        "text-allow-overlap": true, "text-ignore-placement": true, "text-offset": ["interpolate", ["linear"], ["zoom"], 14, ["literal", [0, 0]], 15, ["literal", [0, -2.4]]] },
-      paint: { "text-color": ["interpolate", ["linear"], ["zoom"], 14.4, ["get", "tc"], 14.6, DARK ? "#ffffff" : "#1c1c1e"],
-        "text-halo-color": ["interpolate", ["linear"], ["zoom"], 14.4, ["get", "c"], 14.6, DARK ? "#000000" : "#ffffff"], "text-halo-width": 1.2 } });
+        "text-allow-overlap": true, "text-ignore-placement": true, "text-offset": [0, -2.4] },
+      paint: { "text-color": DARK ? "#ffffff" : "#1c1c1e", "text-halo-color": DARK ? "#000000" : "#ffffff", "text-halo-width": 1.4 } });
 
-    for (const id of ["bus-pt", "bus-3d", "bus-nom"]) {
+    for (const id of ["bus-cap", "bus-3d", "bus-nom"]) {
       map.on("click", id, (e) => { e.preventDefault(); if (!cab) openBus(e.features[0].properties.k); });
       map.on("mouseenter", id, () => (map.getCanvas().style.cursor = "pointer"));
       map.on("mouseleave", id, () => (map.getCanvas().style.cursor = ""));
@@ -439,6 +450,17 @@ function initMap() {
     map.on("dragstart", () => { if (follow) { follow = false; refreshSheet(); } });
     requestAnimationFrame(frame);
   });
+}
+
+// Capsule à la couleur de la ligne, bord blanc, petit nez vers l'avant (vers la droite : l'icône est tournée de cap − 90°).
+function capsule(col) {
+  const W = 52, H = 26, c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d"), r = 9, x = 3, y = 3, w = W - 6, h = H - 6;
+  g.shadowColor = "rgba(0,0,0,.35)"; g.shadowBlur = 3; g.shadowOffsetY = 1;
+  g.beginPath(); g.roundRect(x, y, w, h, r); g.fillStyle = col; g.fill();
+  g.shadowColor = "transparent"; g.lineWidth = 2.5; g.strokeStyle = "#ffffff"; g.stroke();
+  g.fillStyle = "rgba(255,255,255,.9)"; g.beginPath(); g.moveTo(x + w - 11, y + 6); g.lineTo(x + w - 4, H / 2); g.lineTo(x + w - 11, y + h - 6); g.closePath(); g.fill();
+  return g.getImageData(0, 0, W, H);
 }
 
 function linesGeo() {
@@ -463,6 +485,10 @@ function applyFilter() {
   const vis = B.routes.map((_, i) => i).filter((i) => !hidden.has(i));
   map.setFilter("lignes", ["in", ["get", "r"], ["literal", vis]]);
   localStorage.setItem("vd-hidden", JSON.stringify([...hidden]));
+  const all = B.routes.length, shown = all - hidden.size;
+  $("linesState").textContent = !hidden.size ? "toutes" : !shown ? "aucune" : shown + "/" + all;
+  const sch = B.routes.map((r, i) => (r[3] === "s" ? i : -1)).filter((i) => i >= 0);
+  $("tgSchool").checked = sch.some((i) => !hidden.has(i));
 }
 
 let lastFrame = 0, lastList = [];
@@ -484,7 +510,7 @@ function frame(ts) {
   lastList = list;
   const pts = [], polys = [];
   const seen = new Set();
-  const z = map.getZoom(), bb = z >= 14.3 ? map.getBounds() : null;
+  const z = map.getZoom(), bb = z >= 15 && busOn ? map.getBounds() : null;
   const pad = bb ? Math.max(0.004, (bb.getNorth() - bb.getSouth()) * 0.15) : 0;
   for (const v of list) {
     let lon, lat, bearing, r;
@@ -500,7 +526,8 @@ function frame(ts) {
     }
     seen.add(v.key);
     v.lon = lon; v.lat = lat;
-    const props = { k: v.key, c: routeColor(r), tc: routeText(r), n: routeName(r), g: v.gps ? 1 : 0, sel: selected === v.key ? 1 : 0 };
+    const props = { k: v.key, c: routeColor(r), tc: routeText(r), n: routeName(r), g: v.gps ? 1 : 0, sel: selected === v.key ? 1 : 0,
+      brg: Math.round(bearing), cc: routeColor(r).slice(1) };
     pts.push({ type: "Feature", properties: props, geometry: { type: "Point", coordinates: [lon, lat] } });
     if (bb && !(cab && cab.key === v.key) && lon > bb.getWest() - pad && lon < bb.getEast() + pad && lat > bb.getSouth() - pad && lat < bb.getNorth() + pad)
       busMesh(polys, v.key, lon, lat, bearing, routeColor(r), !v.gps);
@@ -585,7 +612,7 @@ function exitCab(msg) {
   map.setPaintProperty("lignes", "line-opacity", 0.75); map.setPaintProperty("ligne-sel", "line-opacity", 1);
   for (const h of ["dragPan", "dragRotate", "scrollZoom", "touchZoomRotate", "doubleClickZoom", "keyboard", "touchPitch"]) map[h].enable();
   map.setCenterClampedToGround(true);
-  map.jumpTo({ center: here ? [here.lon, here.lat] : back.center, zoom: here ? 16.6 : back.zoom, pitch: is3d ? 60 : 0, bearing: map.getBearing(), elevation: 0 });
+  map.jumpTo({ center: here ? [here.lon, here.lat] : back.center, zoom: here ? 16.6 : back.zoom, pitch: is3d ? 58 : 0, bearing: is3d ? map.getBearing() : 0, elevation: 0 });
   map.setMaxPitch(75); map.setMaxZoom(20);
   if (msg) { selected = null; $("count").textContent = msg; } else openBus(key);
 }
@@ -603,23 +630,48 @@ let lastHud = 0;
 const $ = (id) => document.getElementById(id);
 function hud(list) {
   const p = paris(clockNow());
-  $("clock").textContent = hhmm(p.secs) + ":" + String(Math.floor(p.secs % 60)).padStart(2, "0");
+  $("clock").textContent = hhmm(p.secs);
   const g = list.filter((v) => v.gps).length, e = list.length - g;
-  const fresh = vpOk && clockNow() - vpAt < 90000;
-  let txt;
-  if (!list.length) txt = "Aucun bus en circulation";
-  else txt = `${g} bus en direct · ${e} estimé${e > 1 ? "s" : ""}`;
-  $("count").innerHTML = `<span class="dot${fresh ? "" : " off"}"></span>${txt}`;
+  $("dot").classList.toggle("off", !(vpOk && clockNow() - vpAt < 90000));
+  $("count").textContent = !list.length ? "Aucun bus en circulation" : `${g} bus en direct · ${e} estimé${e > 1 ? "s" : ""}`;
+  traffic(list, p.secs);
+}
+// Info trafic : lignes avec des bus en retard de 5 min ou plus, ou des courses supprimées.
+let trafficKey = "";
+function traffic(list, secs) {
+  const by = new Map();
+  const add = (r, kind) => { if (r == null) return; const name = routeName(r); const x = by.get(name) || { r, late: 0, cut: 0, max: 0 }; x[kind]++; by.set(name, x); return x; };
+  for (const v of list) if (v.delay != null && v.delay >= 300) { const x = add(v.raw ? v.r : v.t.r, "late"); x.max = Math.max(x.max, v.delay); }
+  if (day) for (const [id, u] of tus) if (u.canceled) { const t = day.byId.get(id); if (t && t.end > secs - 600) add(t.r, "cut"); }
+  const items = [...by.entries()].sort((a, b) => b[1].cut - a[1].cut || b[1].late - a[1].late);
+  const key = items.map(([n, x]) => n + x.late + "." + x.cut + "." + Math.round(x.max / 60)).join("|");
+  if (key === trafficKey) return; trafficKey = key;
+  $("trafficN").textContent = "· " + items.length;
+  $("trafficBadges").innerHTML = items.slice(0, 3).map(([n, x]) => `<span class="tb" style="background:${routeColor(x.r)};color:${routeText(x.r)}">${esc(n)}</span>`).join("");
+  $("trafficList").innerHTML = items.length ? items.map(([n, x]) => {
+    const parts = [];
+    if (x.cut) parts.push(`${x.cut} course${x.cut > 1 ? "s" : ""} supprimée${x.cut > 1 ? "s" : ""}`);
+    if (x.late) parts.push(`${x.late} bus en retard (jusqu'à ${Math.round(x.max / 60)} min)`);
+    return `<p onclick="showLine(${x.r})">${badge(x.r)}<span>${parts.join(" · ")}</span></p>`;
+  }).join("") : `<p class="ok">Aucune perturbation signalée.</p>`;
 }
 
 // ---------- Feuilles ----------
 let sheetKind = null, sheetArg = null;
-function openSheet(kind, arg) { sheetKind = kind; sheetArg = arg; refreshSheet(); $("sheet").classList.add("is-open"); }
+function openSheet(kind, arg) { sheetKind = kind; sheetArg = arg; refreshSheet(); $("sheet").classList.add("is-open"); foldForSheet(true); }
+// Sur téléphone, la feuille et le panneau se gênent : on replie le panneau le temps de la feuille.
+let foldedBySheet = false;
+function foldForSheet(on) {
+  if (!matchMedia("(max-width: 640px)").matches) return;
+  const pn = $("panel");
+  if (on && !pn.classList.contains("folded")) { pn.classList.add("folded"); foldedBySheet = true; }
+  if (!on && foldedBySheet) { pn.classList.remove("folded"); foldedBySheet = false; }
+}
 function closeSheet() {
   if (!sheetKind) return;
   sheetKind = null; selected = null; follow = false;
   $("sheet").classList.remove("is-open");
-  $("btnLines").setAttribute("aria-pressed", "false");
+  foldForSheet(false);
   if (map.getLayer("ligne-sel")) { map.setFilter("ligne-sel", ["==", ["get", "s"], -1]); map.setPaintProperty("lignes", "line-opacity", 0.75); }
 }
 function refreshSheet() {
@@ -802,25 +854,81 @@ async function fetchTU() {
 }
 
 // ---------- Commandes ----------
-let is3d = true;
+let is3d = false, busOn = true;
+function showLine(r) {
+  if (hidden.has(r)) { hidden.delete(r); applyFilter(); }
+  selected = null; follow = false;
+  const shapes = B.shapes.map((_, i) => i).filter((i) => B.shapeRoute[i] === r);
+  map.setFilter("ligne-sel", ["in", ["get", "s"], ["literal", shapes]]);
+  map.setPaintProperty("lignes", "line-opacity", 0.25);
+  let w = 180, e = -180, so = 90, n = -90;
+  for (const i of shapes) for (const [la, lo] of B.shapes[i]) { w = Math.min(w, lo); e = Math.max(e, lo); so = Math.min(so, la); n = Math.max(n, la); }
+  if (shapes.length) map.fitBounds([[w, so], [e, n]], { padding: { top: 60, bottom: 60, left: innerWidth > 640 ? 380 : 30, right: 60 }, duration: 900 });
+}
+const fold = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function search(q) {
+  const ul = $("results");
+  q = fold(q.trim());
+  if (!q) { ul.hidden = true; ul.innerHTML = ""; return; }
+  const out = [], seenL = new Set();
+  B.routes.forEach((r, i) => {
+    if (!B.shapeRoute.includes(i) || seenL.has(r[0])) return;
+    if (fold(r[0]) === q || fold(r[0]).startsWith(q)) { seenL.add(r[0]); out.push(`<li onclick="pickLine(${i})">${badge(i)}<span>Ligne ${esc(r[0])}</span></li>`); }
+  });
+  for (const [name, ids] of B.stopsByName) {
+    if (out.length >= 8) break;
+    if (!fold(name).includes(q)) continue;
+    if (!ids.some((i) => day.byStop.has(i))) continue;
+    out.push(`<li onclick="pickStop(${ids[0]})"><svg viewBox="0 0 24 24"><circle cx="12" cy="10" r="3"/><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/></svg><span>${esc(nice(name))}</span></li>`);
+  }
+  ul.innerHTML = out.slice(0, 8).join("") || `<li class="none">Aucun résultat</li>`;
+  ul.hidden = false;
+}
+function clearSearch() { $("q").value = ""; search(""); $("q").blur(); }
+function pickStop(i) { clearSearch(); const s = B.stops[i]; map.flyTo({ center: [s[2], s[1]], zoom: Math.max(map.getZoom(), 16), duration: 1000 }); openStop(i); }
+function pickLine(i) { clearSearch(); closeSheet(); showLine(i); }
 function bindUi() {
   $("close").onclick = closeSheet;
+  $("btnFold").onclick = () => {
+    const f = $("panel").classList.toggle("folded"); foldedBySheet = false;
+    $("btnFold").setAttribute("aria-expanded", String(!f));
+  };
+  $("rowTraffic").onclick = () => {
+    const open = $("trafficList").hidden;
+    $("trafficList").hidden = !open; $("rowTraffic").setAttribute("aria-expanded", String(open));
+  };
   $("btnLines").onclick = () => {
     if (sheetKind === "lines") return closeSheet();
     selected = null; follow = false;
-    sheetKind = "lines"; $("sheetBody").innerHTML = linesHtml(); $("sheet").classList.add("is-open");
-    $("btnLines").setAttribute("aria-pressed", "true");
+    sheetKind = "lines"; $("sheetBody").innerHTML = linesHtml(); $("sheet").classList.add("is-open"); foldForSheet(true);
   };
-  $("btnBike").onclick = () => {
-    bikesOn = !bikesOn;
-    $("btnBike").setAttribute("aria-pressed", String(bikesOn));
+  $("tgBike").onchange = () => {
+    bikesOn = $("tgBike").checked;
     if (bikesOn && clockNow() - bikesAt > BIKE_EVERY) fetchBikes(); else drawBikes();
+  };
+  $("tgBus").onchange = () => {
+    busOn = $("tgBus").checked;
+    for (const id of ["bus-cap", "bus-3d", "bus-ombre", "bus-nom", "bus-halo"]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", busOn ? "visible" : "none");
+  };
+  $("tgSchool").onchange = () => {
+    const on = $("tgSchool").checked;
+    B.routes.forEach((r, i) => { if (r[3] === "s") on ? hidden.delete(i) : hidden.add(i); });
+    applyFilter();
+    if (sheetKind === "lines") $("sheetBody").innerHTML = linesHtml();
   };
   $("btn3d").onclick = () => {
     is3d = !is3d;
     $("btn3d").setAttribute("aria-pressed", String(is3d));
-    map.easeTo({ pitch: is3d ? 58 : 0, bearing: is3d ? -18 : 0, duration: 800 });
+    map.easeTo({ pitch: is3d ? 58 : 0, bearing: is3d ? -18 : 0, zoom: is3d ? Math.max(map.getZoom(), 15.6) : map.getZoom(), duration: 900 });
   };
+  $("zIn").onclick = () => map.zoomIn();
+  $("zOut").onclick = () => map.zoomOut();
+  $("btnTheme").onclick = () => { localStorage.setItem("vd-theme", DARK ? "light" : "dark"); location.reload(); };
+  $("btnTheme").setAttribute("aria-label", DARK ? "Mode clair" : "Mode sombre");
+  if (DARK) $("btnTheme").innerHTML = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>`;
+  let tq = null;
+  $("q").addEventListener("input", () => { clearTimeout(tq); tq = setTimeout(() => search($("q").value), 120); });
+  $("q").addEventListener("keydown", (e) => { if (e.key === "Enter") { const li = $("results").querySelector("li[onclick]"); if (li) li.click(); } if (e.key === "Escape") clearSearch(); });
   $("btnMe").onclick = () => {
     if (!navigator.geolocation) return;
     navigator.geolocation.getCurrentPosition((p) => {
@@ -835,9 +943,9 @@ function bindUi() {
   $("grip").addEventListener("pointerdown", (e) => { y0 = e.clientY; });
   addEventListener("pointerup", (e) => { if (y0 != null && e.clientY - y0 > 40) closeSheet(); y0 = null; });
   addEventListener("keydown", (e) => { if (e.key === "Escape") { if (cab) exitCab(); else closeSheet(); } });
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => location.reload());
+  if (!THEME) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => location.reload());
 }
-Object.assign(window, { enterCab, toggleFollow, openStop, focusBus, toggleLine, setAll });
+Object.assign(window, { enterCab, toggleFollow, openStop, focusBus, toggleLine, setAll, showLine, pickStop, pickLine });
 
 // ---------- Démarrage ----------
 async function start() {
