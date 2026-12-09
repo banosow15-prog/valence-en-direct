@@ -953,7 +953,7 @@ Object.assign(window, { enterCab, toggleFollow, openStop, focusBus, toggleLine, 
 
 // ---------- Appli installable ----------
 // Chrome/Edge (PC, Android) : vraie invite d'installation. iPhone : Safari n'en a pas, on explique le geste.
-const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true || /ValenceApp\//.test(navigator.userAgent);
 const isIos = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 let installEvt = null;
 function bindInstall() {
