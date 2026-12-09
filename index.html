@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="apple.css">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -40,6 +40,21 @@
   </button>
 </nav>
 
+<div class="cab" id="cab" aria-live="polite">
+  <div class="cab-roof"></div>
+  <div class="cab-pillar l"></div><div class="cab-pillar r"></div>
+  <div class="cab-dash">
+    <div class="cab-panel">
+      <div class="cab-line"><span id="cabBadge"></span><span class="cab-dest" id="cabDest"></span></div>
+      <div class="cab-next"><span class="cab-lbl">Prochain arrêt</span><strong id="cabNext"></strong><span class="cab-eta" id="cabEta"></span></div>
+    </div>
+  </div>
+  <button class="cab-exit glass" id="cabExit" aria-label="Quitter la vue à bord">
+    <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg><span>Descendre</span>
+  </button>
+  <p class="cab-hint footnote">Glisser pour regarder autour</p>
+</div>
+
 <section class="sheet glass-sheet" id="sheet" role="dialog" aria-modal="false" aria-labelledby="sheetTitle">
   <div class="sheet-grip" id="grip"></div>
   <button class="close" id="close" aria-label="Fermer">
@@ -48,7 +63,7 @@
   <div id="sheetBody"></div>
 </section>
 
-<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

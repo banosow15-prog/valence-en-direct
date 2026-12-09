@@ -9,7 +9,7 @@ const DARK = matchMedia("(prefers-color-scheme: dark)").matches;
 const STYLE = "https://tiles.openfreemap.org/styles/" + (DARK ? "dark" : "positron");
 const VP_EVERY = 15000, TU_EVERY = 30000, BIKE_EVERY = 60000;
 const GPS_STALE = 300; // s : au-delà, la position GPS n'est plus crue
-const BUS_L = 22, BUS_W = 4.6, BUS_H = 5; // grossi ~1,8× pour rester lisible
+const BUS_L = 25, BUS_W = 6.2, BUS_H = 7.2; // bus de 12 m grossi ~2× pour rester lisible
 
 // ---------- Protobuf GTFS-RT, décodé à la main ----------
 class Pb {
@@ -154,15 +154,65 @@ function project(shape, lat, lon, expect) {
   }
   return { d: bestD, off: best };
 }
-function busPolygon(lon, lat, bearing) {
-  const b = bearing * Math.PI / 180;
-  const fx = Math.sin(b), fy = Math.cos(b), rx = Math.cos(b), ry = -Math.sin(b);
+// Bus en 3D : un empilement de pièces extrudées (caisse arrondie, vitres, portes, pare-brise, girouette, phares).
+// Même principe que les rames de ScanCities. Échelle grossie ~2× pour rester lisible sur la carte.
+const GREY = [154, 158, 166];
+function hexRgb(h) { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+function mix(h, rgb, a) { const c = hexRgb(h); return "#" + c.map((v, i) => Math.round(v * (1 - a) + rgb[i] * a).toString(16).padStart(2, "0")).join(""); }
+function busMesh(out, k, lon, lat, brg, col, est) {
+  const L = BUS_L, W = BUS_W, H = BUS_H, h = L / 2, w = W / 2;
+  const br = brg * Math.PI / 180, fx = Math.sin(br), fy = Math.cos(br), rx = Math.cos(br), ry = -Math.sin(br);
   const kx = 1 / (M * cosLat), ky = 1 / M;
-  const pts = [[1, 1], [1, -1], [-1, -1], [-1, 1], [1, 1]].map(([s, t]) => {
-    const ex = fx * s * BUS_L / 2 + rx * t * BUS_W / 2, ey = fy * s * BUS_L / 2 + ry * t * BUS_W / 2;
-    return [lon + ex * kx, lat + ey * ky];
-  });
-  return [pts];
+  const P = (x, y) => [lon + (fx * x + rx * y) * kx, lat + (fy * x + ry * y) * ky];
+  const box = (x0, x1, y0, y1) => [P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1), P(x0, y0)];
+  const round = (x0, x1, y0, y1, rf, rr) => {
+    const r = [];
+    for (const [cx, cy, rad, a0] of [[x1 - rf, y0 + rf, rf, -90], [x1 - rf, y1 - rf, rf, 0], [x0 + rr, y1 - rr, rr, 90], [x0 + rr, y0 + rr, rr, 180]])
+      for (let i = 0; i <= 4; i++) { const a = (a0 + 22.5 * i) * Math.PI / 180; r.push(P(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad)); }
+    r.push(r[0]); return r;
+  };
+  const add = (ring, c, z0, z1) => out.push({ type: "Feature", properties: { k, c, b: z0, h: z1 }, geometry: { type: "Polygon", coordinates: [ring] } });
+  const tone = (c) => (est ? mix(c, GREY, 0.5) : c);
+  const body = tone(col), dark = tone("#1d2026"), glass = est ? "#5b6170" : "#1c2230", door = tone(mix(col, [29, 32, 38], 0.4));
+  // ombre au sol (couche plate à part)
+  out.push({ type: "Feature", properties: { k, o: 1 }, geometry: { type: "Polygon", coordinates: [round(-h - 0.8, h + 0.8, -w - 0.8, w + 0.8, 2, 1.6)] } });
+  // roues
+  for (const x of [h - 6, -h + 6.6]) add(box(x - 1.7, x + 1.7, -w - 0.12, w + 0.12), dark, 0, 1.9);
+  add(round(-h + 0.3, h - 0.3, -w + 0.2, w - 0.2, 1, 0.8), dark, 0.5, 1.3);              // bas de caisse
+  add(round(-h, h, -w, w, 1.2, 0.9), body, 1.2, H * 0.95);                               // caisse
+  add(round(-h + 0.5, h - 0.5, -w + 0.45, w - 0.45, 0.8, 0.6), tone(mix(col, [255, 255, 255], 0.45)), H * 0.95, H); // toit
+  add(box(-h + 5, -h + 11, -w * 0.55, w * 0.55), tone("#c3c8d0"), H, H + 0.75);          // clim
+  add(box(h - 7, h - 4.5, -w * 0.4, w * 0.4), tone("#c3c8d0"), H, H + 0.4);
+  // portes côté droit (y > 0) : avant, milieu, arrière
+  const doors = [[h - 4.3, h - 2.1], [-1.3, 1.3], [-h + 1.6, -h + 3.9]];
+  for (const [x0, x1] of doors) {
+    add(box(x0, x1, w - 0.05, w + 0.12), door, 0.7, H * 0.88);
+    const m = (x0 + x1) / 2;
+    add(box(x0 + 0.2, m - 0.06, w + 0.1, w + 0.18), glass, H * 0.2, H * 0.84);
+    add(box(m + 0.06, x1 - 0.2, w + 0.1, w + 0.18), glass, H * 0.2, H * 0.84);
+  }
+  // vitres latérales, montants couleur caisse entre chaque
+  for (const side of [-1, 1]) {
+    const y0 = side > 0 ? w - 0.04 : -w - 0.12, y1 = side > 0 ? w + 0.12 : -w + 0.04;
+    let x = -h + 0.9;
+    while (x < h - 2.3) {
+      let x1 = Math.min(x + 2.9, h - 2.2);
+      const hit = side > 0 && doors.find(([a, b]) => x1 > a - 0.3 && x < b + 0.3);
+      if (hit) { if (hit[0] - 0.35 - x > 0.8) add(box(x, hit[0] - 0.35, y0, y1), glass, H * 0.5, H * 0.88); x = hit[1] + 0.35; continue; }
+      if (x1 - x > 0.8) add(box(x, x1, y0, y1), glass, H * 0.5, H * 0.88);
+      x = x1 + 0.4;
+    }
+  }
+  // avant : pare-brise, girouette, phares, pare-chocs
+  add(box(h - 0.25, h + 0.1, -w + 0.55, w - 0.55), glass, H * 0.3, H * 0.86);
+  add(box(h - 0.25, h + 0.12, -w + 0.9, w - 0.9), "#101114", H * 0.865, H * 0.94);
+  if (!est) add(box(h, h + 0.16, -w + 1.5, w - 1.5), "#ffb020", H * 0.885, H * 0.92);
+  for (const s of [-1, 1]) add(box(h - 0.2, h + 0.18, s > 0 ? w - 1.5 : -w + 0.5, s > 0 ? w - 0.5 : -w + 1.5), est ? "#d9d9d9" : "#fff4d6", H * 0.17, H * 0.25);
+  add(box(h - 0.3, h + 0.2, -w + 0.4, w - 0.4), dark, 0.6, 1.4);
+  // arrière : lunette, feux, pare-chocs
+  add(box(-h - 0.12, -h + 0.25, -w + 0.9, w - 0.9), glass, H * 0.55, H * 0.86);
+  for (const s of [-1, 1]) add(box(-h - 0.16, -h + 0.2, s > 0 ? w - 0.9 : -w + 0.3, s > 0 ? w - 0.3 : -w + 0.9), est ? "#9a6b6b" : "#e0322b", H * 0.22, H * 0.45);
+  add(box(-h - 0.2, -h + 0.3, -w + 0.4, w - 0.4), dark, 0.6, 1.4);
 }
 
 // ---------- Données ----------
@@ -315,6 +365,8 @@ function initMap() {
     maxPitch: 75, attributionControl: { compact: true }, hash: false,
   });
   map.on("load", () => {
+    map.setSky(DARK ? { "sky-color": "#0b1020", "horizon-color": "#26304a", "fog-color": "#151a26", "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.4 }
+      : { "sky-color": "#8cc3f2", "horizon-color": "#dfeefb", "fog-color": "#eef3f8", "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.7, "fog-ground-blend": 0.5 });
     const firstSymbol = map.getStyle().layers.find((l) => l.type === "symbol");
     const before = firstSymbol && firstSymbol.id;
     if (map.getLayer("building")) map.setPaintProperty("building", "fill-opacity", ["interpolate", ["linear"], ["zoom"], 13, 1, 14.5, 0]);
@@ -356,10 +408,11 @@ function initMap() {
     map.addSource("busnom", { type: "geojson", data: empty() });
     map.addLayer({ id: "bus-halo", type: "circle", source: "bus", filter: ["==", ["get", "sel"], 1],
       paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 13, 17, 26], "circle-color": ["get", "c"], "circle-opacity": 0.22, "circle-pitch-alignment": "map" } });
-    map.addLayer({ id: "bus-est", type: "fill-extrusion", source: "bus3d", minzoom: 14.5, filter: ["==", ["get", "g"], 0],
-      paint: { "fill-extrusion-color": ["get", "c"], "fill-extrusion-height": BUS_H, "fill-extrusion-base": 0.35, "fill-extrusion-opacity": 0.6 } });
-    map.addLayer({ id: "bus-gps", type: "fill-extrusion", source: "bus3d", minzoom: 14.5, filter: ["==", ["get", "g"], 1],
-      paint: { "fill-extrusion-color": ["get", "c"], "fill-extrusion-height": BUS_H, "fill-extrusion-base": 0.35, "fill-extrusion-opacity": 0.97 } });
+    map.addLayer({ id: "bus-ombre", type: "fill", source: "bus3d", minzoom: 14.3, filter: ["==", ["get", "o"], 1],
+      paint: { "fill-color": "#000000", "fill-opacity": DARK ? 0.35 : 0.16, "fill-antialias": false } });
+    map.addLayer({ id: "bus-3d", type: "fill-extrusion", source: "bus3d", minzoom: 14.3, filter: ["!=", ["get", "o"], 1],
+      paint: { "fill-extrusion-color": ["get", "c"], "fill-extrusion-height": ["get", "h"], "fill-extrusion-base": ["get", "b"],
+        "fill-extrusion-opacity": ["interpolate", ["linear"], ["zoom"], 14.3, 0, 14.8, 1], "fill-extrusion-vertical-gradient": false } });
     map.addLayer({ id: "bus-pt", type: "circle", source: "bus", maxzoom: 15,
       paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 4, 13, 8.5], "circle-color": ["get", "c"],
         "circle-opacity": ["case", ["==", ["get", "g"], 1], 1, 0.55],
@@ -367,22 +420,22 @@ function initMap() {
         "circle-stroke-opacity": ["interpolate", ["linear"], ["zoom"], 14, 1, 15, 0] } });
     map.addLayer({ id: "bus-nom", type: "symbol", source: "busnom", minzoom: 12.5,
       layout: { "text-field": ["get", "n"], "text-font": ["Noto Sans Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 12.5, 9, 17, 13],
-        "text-allow-overlap": true, "text-ignore-placement": true, "text-offset": ["interpolate", ["linear"], ["zoom"], 14, ["literal", [0, 0]], 15, ["literal", [0, -1.7]]] },
+        "text-allow-overlap": true, "text-ignore-placement": true, "text-offset": ["interpolate", ["linear"], ["zoom"], 14, ["literal", [0, 0]], 15, ["literal", [0, -2.4]]] },
       paint: { "text-color": ["interpolate", ["linear"], ["zoom"], 14.4, ["get", "tc"], 14.6, DARK ? "#ffffff" : "#1c1c1e"],
         "text-halo-color": ["interpolate", ["linear"], ["zoom"], 14.4, ["get", "c"], 14.6, DARK ? "#000000" : "#ffffff"], "text-halo-width": 1.2 } });
 
-    for (const id of ["bus-pt", "bus-gps", "bus-est", "bus-nom"]) {
-      map.on("click", id, (e) => { e.preventDefault(); openBus(e.features[0].properties.k); });
+    for (const id of ["bus-pt", "bus-3d", "bus-nom"]) {
+      map.on("click", id, (e) => { e.preventDefault(); if (!cab) openBus(e.features[0].properties.k); });
       map.on("mouseenter", id, () => (map.getCanvas().style.cursor = "pointer"));
       map.on("mouseleave", id, () => (map.getCanvas().style.cursor = ""));
     }
-    map.on("click", "velos", (e) => { if (e.defaultPrevented) return; e.preventDefault(); openBike(e.features[0].properties.i); });
-    map.on("click", "arrets", (e) => { if (e.defaultPrevented) return; e.preventDefault(); openStop(e.features[0].properties.i); });
+    map.on("click", "velos", (e) => { if (cab || e.defaultPrevented) return; e.preventDefault(); openBike(e.features[0].properties.i); });
+    map.on("click", "arrets", (e) => { if (cab || e.defaultPrevented) return; e.preventDefault(); openStop(e.features[0].properties.i); });
     for (const id of ["velos", "arrets"]) {
       map.on("mouseenter", id, () => (map.getCanvas().style.cursor = "pointer"));
       map.on("mouseleave", id, () => (map.getCanvas().style.cursor = ""));
     }
-    map.on("click", (e) => { if (!e.defaultPrevented && !e.originalEvent.defaultPrevented) closeSheet(); });
+    map.on("click", (e) => { if (!cab && !e.defaultPrevented && !e.originalEvent.defaultPrevented) closeSheet(); });
     map.on("dragstart", () => { if (follow) { follow = false; refreshSheet(); } });
     requestAnimationFrame(frame);
   });
@@ -422,6 +475,7 @@ function push(id, data, ts) {
 }
 function frame(ts) {
   requestAnimationFrame(frame);
+  if (cab) cabFrame(ts);
   if (document.hidden || ts - lastFrame < 66) return;
   const dt = Math.min(1, (ts - lastFrame) / 1000);
   lastFrame = ts;
@@ -430,6 +484,8 @@ function frame(ts) {
   lastList = list;
   const pts = [], polys = [];
   const seen = new Set();
+  const z = map.getZoom(), bb = z >= 14.3 ? map.getBounds() : null;
+  const pad = bb ? Math.max(0.004, (bb.getNorth() - bb.getSouth()) * 0.15) : 0;
   for (const v of list) {
     let lon, lat, bearing, r;
     if (v.raw) { lon = v.lon; lat = v.lat; bearing = v.bearing >= 0 ? v.bearing : 0; r = v.r; }
@@ -446,13 +502,98 @@ function frame(ts) {
     v.lon = lon; v.lat = lat;
     const props = { k: v.key, c: routeColor(r), tc: routeText(r), n: routeName(r), g: v.gps ? 1 : 0, sel: selected === v.key ? 1 : 0 };
     pts.push({ type: "Feature", properties: props, geometry: { type: "Point", coordinates: [lon, lat] } });
-    polys.push({ type: "Feature", properties: props, geometry: { type: "Polygon", coordinates: busPolygon(lon, lat, bearing) } });
-    if (follow && selected === v.key) map.jumpTo({ center: [lon, lat] });
+    if (bb && !(cab && cab.key === v.key) && lon > bb.getWest() - pad && lon < bb.getEast() + pad && lat > bb.getSouth() - pad && lat < bb.getNorth() + pad)
+      busMesh(polys, v.key, lon, lat, bearing, routeColor(r), !v.gps);
+    if (follow && !cab && selected === v.key) map.jumpTo({ center: [lon, lat] });
   }
   for (const k of shown.keys()) if (!seen.has(k)) shown.delete(k);
   const fc = (features) => ({ type: "FeatureCollection", features });
   push("bus", fc(pts), ts); push("bus3d", fc(polys), ts); push("busnom", fc(pts), ts);
   if (ts - lastHud > 1000) { lastHud = ts; hud(list); if (sheetKind === "bus" || sheetKind === "stop") refreshSheet(); }
+}
+
+// ---------- À bord : la vue du conducteur ----------
+// Caméra posée à l'avant du bus, à hauteur des yeux, inclinée à 83°, cap lissé dans les virages.
+// On peut regarder autour en glissant ; le regard revient vers l'avant quand on lâche.
+let cab = null;
+function cabTarget(now) {
+  const v = lastList.find((x) => x.key === cab.key);
+  if (!v) return null;
+  if (v.raw) return { lon: v.lon, lat: v.lat, brg: v.bearing >= 0 ? v.bearing : cab.brg ?? 0, v };
+  const secs = (now - day.midnight) / 1000;
+  const pos = distAt(v.t, secs - (v.delay || 0));
+  if (!pos) return null;
+  return { d: pos.d, shape: B.shapes[B.patterns[v.t.pat][0]], v };
+}
+function cabFrame(ts) {
+  const dt = Math.min(0.25, (ts - (cab.last || ts)) / 1000); cab.last = ts;
+  const tg = cabTarget(clockNow());
+  if (!tg) { cab.missing = (cab.missing || 0) + dt; if (cab.missing > 3) exitCab("Ce bus a terminé son trajet."); return; }
+  cab.missing = 0;
+  let lon, lat, look;
+  if (tg.shape) {
+    if (cab.d == null || Math.abs(tg.d - cab.d) > 400) cab.d = tg.d;
+    cab.d += (tg.d - cab.d) * Math.min(1, dt * 2);
+    [lon, lat] = pointAt(tg.shape, cab.d + BUS_L / 2 - 3);
+    const a = pointAt(tg.shape, cab.d + 4), b = pointAt(tg.shape, cab.d + 34);
+    look = Math.atan2((b[0] - a[0]) * cosLat, b[1] - a[1]) * 180 / Math.PI;
+    cab.speed = cab.prevD == null ? 0 : (cab.d - cab.prevD) / Math.max(dt, 1e-3); cab.prevD = cab.d;
+  } else { lon = tg.lon; lat = tg.lat; look = tg.brg; cab.speed = 0; }
+  if (cab.brg == null) cab.brg = look;
+  else cab.brg += (((look - cab.brg) % 360 + 540) % 360 - 180) * (1 - Math.pow(0.88, dt * 60));
+  if (!cab.held && cab.speed > 1.5) cab.yawTo = 0;
+  cab.yaw += (cab.yawTo - cab.yaw) * (1 - Math.pow(0.9, dt * 60));
+  const brg = cab.brg + cab.yaw, S = 170, C = 83 * Math.PI / 180, br = brg * Math.PI / 180;
+  const center = [lon + Math.sin(br) * S / (M * Math.cos(lat * Math.PI / 180)), lat + Math.cos(br) * S / 110540];
+  const eye = BUS_H * 0.6, dist = S / Math.sin(C);
+  const E = 0.5 * map.getCanvas().clientHeight / Math.tan(map.getVerticalFieldOfView() * Math.PI / 360);
+  const zoom = Math.log2(40075016.686 * Math.cos(center[1] * Math.PI / 180) * E / (512 * dist));
+  map.jumpTo({ center, bearing: brg, pitch: 83, zoom: Math.min(22, zoom), elevation: eye - S / Math.tan(C) });
+  if (ts - (cab.hud || 0) > 1000) { cab.hud = ts; cabHud(tg.v); }
+}
+function cabHud(v) {
+  const r = v.raw ? v.r : v.t.r;
+  $("cabBadge").outerHTML = badge(r, false).replace("<span", '<span id="cabBadge"');
+  if (v.raw) { $("cabDest").textContent = "Bus " + (v.vp.label || v.vp.id); $("cabNext").textContent = "Course hors horaires publiés"; $("cabEta").textContent = ""; return; }
+  const t = v.t, ids = B.patterns[t.pat][1];
+  $("cabDest").textContent = nice(B.heads[t.h] || B.stops[ids[ids.length - 1]][0]);
+  let i = Math.min(v.k + 1, ids.length - 1);
+  while (i < ids.length - 1 && B.stops[ids[i]][0] === B.stops[ids[v.k]][0]) i++;
+  const secs = (clockNow() - day.midnight) / 1000;
+  const eta = t.t0 + t.tm[i * 2] + (v.delay || 0) - secs;
+  $("cabNext").textContent = nice(B.stops[ids[i]][0]);
+  $("cabEta").textContent = eta < 30 ? "à l'approche" : Math.round(eta / 60) + " min";
+}
+function enterCab(key) {
+  const v = lastList.find((x) => x.key === key);
+  if (!v) return;
+  selected = key; follow = false;
+  cab = { key, yaw: 0, yawTo: 0, held: false };
+  cab.saved = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() };
+  for (const h of ["dragPan", "dragRotate", "scrollZoom", "touchZoomRotate", "doubleClickZoom", "keyboard", "touchPitch"]) map[h].disable();
+  map.setMaxPitch(85); map.setMaxZoom(22); map.setCenterClampedToGround(false);
+  document.body.classList.add("in-cab");
+  $("sheet").classList.remove("is-open");
+  cabHud(v);
+}
+function exitCab(msg) {
+  if (!cab) return;
+  const back = cab.saved, key = cab.key, here = lastList.find((x) => x.key === key);
+  cab = null;
+  document.body.classList.remove("in-cab");
+  for (const h of ["dragPan", "dragRotate", "scrollZoom", "touchZoomRotate", "doubleClickZoom", "keyboard", "touchPitch"]) map[h].enable();
+  map.setCenterClampedToGround(true);
+  map.jumpTo({ center: here ? [here.lon, here.lat] : back.center, zoom: here ? 16.6 : back.zoom, pitch: is3d ? 60 : 0, bearing: map.getBearing(), elevation: 0 });
+  map.setMaxPitch(75); map.setMaxZoom(20);
+  if (msg) { selected = null; $("count").textContent = msg; } else openBus(key);
+}
+function bindCab() {
+  $("cabExit").onclick = () => exitCab();
+  const el = map.getCanvasContainer();
+  let x0 = null, y0 = 0;
+  el.addEventListener("pointerdown", (e) => { if (!cab) return; x0 = e.clientX; y0 = cab.yawTo; cab.held = true; });
+  addEventListener("pointermove", (e) => { if (!cab || x0 == null) return; cab.yawTo = Math.max(-170, Math.min(170, y0 - (e.clientX - x0) * 0.25)); });
+  addEventListener("pointerup", () => { if (!cab) return; x0 = null; cab.held = false; });
 }
 let lastHud = 0;
 
@@ -511,7 +652,8 @@ function openBus(key) {
 function busHtml(key) {
   const v = lastList.find((x) => x.key === key);
   if (!v) return `<p class="empty">Ce bus a terminé son trajet.</p>`;
-  const followBtn = `<div class="actions"><button class="btn${follow ? " on" : ""}" onclick="toggleFollow()"><svg viewBox="0 0 24 24"><path d="M12 2l7 19-7-4-7 4z"/></svg>${follow ? "Suivi" : "Suivre"}</button></div>`;
+  const followBtn = `<div class="actions"><button class="btn primary" onclick="enterCab('${key}')"><svg viewBox="0 0 24 24"><path d="M4 15a8 8 0 0 1 16 0"/><path d="M12 15l3.5-4"/><circle cx="12" cy="15" r="1.2"/><path d="M3 19h18"/></svg>À bord</button>
+    <button class="btn${follow ? " on" : ""}" onclick="toggleFollow()"><svg viewBox="0 0 24 24"><path d="M12 2l7 19-7-4-7 4z"/></svg>${follow ? "Suivi" : "Suivre"}</button></div>`;
   if (v.raw) {
     return `<div class="dest">${badge(v.r, true)}<h2 class="title-3">Bus ${esc(v.vp.label || v.vp.id)}</h2></div>
       <div class="status"><span class="pill green">● GPS en direct</span></div>${followBtn}
@@ -690,10 +832,10 @@ function bindUi() {
   let y0 = null;
   $("grip").addEventListener("pointerdown", (e) => { y0 = e.clientY; });
   addEventListener("pointerup", (e) => { if (y0 != null && e.clientY - y0 > 40) closeSheet(); y0 = null; });
-  addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape") { if (cab) exitCab(); else closeSheet(); } });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => location.reload());
 }
-Object.assign(window, { toggleFollow, openStop, focusBus, toggleLine, setAll });
+Object.assign(window, { enterCab, toggleFollow, openStop, focusBus, toggleLine, setAll });
 
 // ---------- Démarrage ----------
 async function start() {
@@ -710,7 +852,7 @@ async function start() {
   await loadDay(p);
   bindUi();
   initMap();
-  map.once("load", applyFilter);
+  map.once("load", () => { applyFilter(); bindCab(); });
   fetchTU(); fetchVP();
   setInterval(() => { if (!document.hidden) fetchVP(); }, VP_EVERY);
   setInterval(() => { if (!document.hidden) fetchTU(); }, TU_EVERY);
