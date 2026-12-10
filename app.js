@@ -373,8 +373,22 @@ function initMap() {
   map = new maplibregl.Map({
     container: "map", style: STYLE, center: [4.8925, 44.9330], zoom: 13.4, pitch: 0, bearing: 0,
     maxPitch: 75, attributionControl: { compact: true }, hash: false,
+    // Qualité : bords lissés (bâtiments et bus 3D) et rendu au moins en 1,5× même sur un écran standard.
+    antialias: true, pixelRatio: Math.min(3, Math.max(devicePixelRatio || 1, 1.5)),
   });
   map.on("load", () => {
+    baseLayers = map.getStyle().layers.map((l) => ({ id: l.id, type: l.type }));
+    map.setLight({ anchor: "viewport", color: "#ffffff", intensity: 0.38, position: [1.25, 205, 35] });
+    // Vue satellite : orthophotos IGN (Géoplateforme, licence ouverte, ~20 cm en France) + relief (terrain AWS).
+    map.addSource("ortho", { type: "raster", tileSize: 256, maxzoom: 19,
+      tiles: ["https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/jpeg&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}"],
+      attribution: '<a href="https://geoservices.ign.fr/" target="_blank">© IGN</a>' });
+    map.addSource("relief", { type: "raster-dem", encoding: "terrarium", tileSize: 256, maxzoom: 14,
+      tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
+      attribution: '<a href="https://registry.opendata.aws/terrain-tiles/" target="_blank">Relief Mapzen</a>' });
+    const afterBg = baseLayers.find((l) => l.type !== "background");
+    map.addLayer({ id: "ortho", type: "raster", source: "ortho", layout: { visibility: "none" },
+      paint: { "raster-fade-duration": 200, "raster-contrast": 0.08, "raster-saturation": 0.05 } }, afterBg && afterBg.id);
     map.setSky(DARK ? { "sky-color": "#0b1020", "horizon-color": "#26304a", "fog-color": "#151a26", "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.4 }
       : { "sky-color": "#8cc3f2", "horizon-color": "#dfeefb", "fog-color": "#eef3f8", "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.7, "fog-ground-blend": 0.5 });
     const firstSymbol = map.getStyle().layers.find((l) => l.type === "symbol");
@@ -388,6 +402,16 @@ function initMap() {
         "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8],
         "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
         "fill-extrusion-opacity": ["interpolate", ["linear"], ["zoom"], 13, 0, 14, DARK ? 0.9 : 0.85],
+        "fill-extrusion-vertical-gradient": true,
+      },
+    }, before);
+    map.addLayer({
+      id: "bati-sat", type: "fill-extrusion", source: "openmaptiles", "source-layer": "building", minzoom: 13, layout: { visibility: "none" },
+      paint: {
+        "fill-extrusion-color": ["interpolate", ["linear"], ["coalesce", ["get", "render_height"], 8], 4, "#d6cdbd", 30, "#ece6db"],
+        "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8],
+        "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
+        "fill-extrusion-opacity": ["interpolate", ["linear"], ["zoom"], 13, 0, 14, 0.82],
         "fill-extrusion-vertical-gradient": true,
       },
     }, before);
@@ -424,7 +448,7 @@ function initMap() {
     map.addLayer({ id: "bus-3d", type: "fill-extrusion", source: "bus3d", minzoom: 15, filter: ["!=", ["get", "o"], 1],
       paint: { "fill-extrusion-color": ["get", "c"], "fill-extrusion-height": ["get", "h"], "fill-extrusion-base": ["get", "b"],
         "fill-extrusion-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0, 15.4, 1], "fill-extrusion-vertical-gradient": false } });
-    map.on("styleimagemissing", (e) => { if (e.id.startsWith("cap-")) map.addImage(e.id, capsule("#" + e.id.slice(4)), { pixelRatio: 2 }); });
+    map.on("styleimagemissing", (e) => { if (e.id.startsWith("cap-")) map.addImage(e.id, capsule("#" + e.id.slice(4)), { pixelRatio: 3 }); });
     map.addLayer({ id: "bus-cap", type: "symbol", source: "bus", maxzoom: 15.4,
       layout: { "icon-image": ["concat", "cap-", ["get", "cc"]], "icon-rotate": ["-", ["get", "brg"], 90], "icon-rotation-alignment": "map", "icon-pitch-alignment": "map",
         "icon-allow-overlap": true, "icon-ignore-placement": true, "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.55, 13, 0.95, 15, 1.25],
@@ -448,19 +472,68 @@ function initMap() {
     }
     map.on("click", (e) => { if (!cab && !e.defaultPrevented && !e.originalEvent.defaultPrevented) closeSheet(); });
     map.on("dragstart", () => { if (follow) { follow = false; refreshSheet(); } });
+    const qs = new URLSearchParams(location.search).get("sat"); // ?sat=1 pour ouvrir directement en satellite
+    setSat(qs != null ? qs === "1" : localStorage.getItem("vd-sat") === "1");
+    if (qs === "1" && !is3d) document.getElementById("btn3d").click();
     requestAnimationFrame(frame);
   });
 }
 
+// ---------- Vue satellite ----------
+// Photo aérienne IGN sous la carte, fonds du style masqués, noms en blanc, bâtiments 3D crème, relief.
+let baseLayers = [], sat = false;
+const satSaved = {};
+function applyTerrain() {
+  if (!map.getSource("relief")) return;
+  map.setTerrain(sat && !cab ? { source: "relief", exaggeration: 1.25 } : null);
+}
+function setSat(on) {
+  sat = on;
+  localStorage.setItem("vd-sat", on ? "1" : "0");
+  const b = document.getElementById("btnSat");
+  if (b) b.setAttribute("aria-pressed", String(on));
+  document.body.classList.toggle("is-sat", on);
+  map.setLayoutProperty("ortho", "visibility", on ? "visible" : "none");
+  for (const l of baseLayers) {
+    if (!map.getLayer(l.id)) continue;
+    if (l.type === "fill" || l.type === "line" || l.type === "fill-extrusion" || l.type === "hillshade") {
+      if (on) { if (!(l.id in satSaved)) satSaved[l.id] = map.getLayoutProperty(l.id, "visibility") || "visible"; map.setLayoutProperty(l.id, "visibility", "none"); }
+      else if (l.id in satSaved) map.setLayoutProperty(l.id, "visibility", satSaved[l.id]);
+    } else if (l.type === "symbol") {
+      const k = l.id + "|txt";
+      if (!(k in satSaved)) satSaved[k] = [map.getPaintProperty(l.id, "text-color"), map.getPaintProperty(l.id, "text-halo-color"), map.getPaintProperty(l.id, "text-halo-width")];
+      const [c, hc, hw] = satSaved[k];
+      map.setPaintProperty(l.id, "text-color", on ? "#ffffff" : c);
+      map.setPaintProperty(l.id, "text-halo-color", on ? "rgba(0,0,0,0.75)" : hc);
+      map.setPaintProperty(l.id, "text-halo-width", on ? 1.3 : hw);
+    }
+  }
+  // Bâtiments : calque gris sur la carte, calque couleur pierre sur la photo (changer la couleur d'un seul
+  // calque laisse les tuiles déjà chargées dans l'ancienne teinte).
+  map.setLayoutProperty("bati-3d", "visibility", on ? "none" : "visible");
+  map.setLayoutProperty("bati-sat", "visibility", on ? "visible" : "none");
+  map.setPaintProperty("lignes", "line-opacity", on ? 0.9 : 0.75);
+  map.setPaintProperty("arrets", "circle-color", on ? "#ffffff" : (DARK ? "#1c1c1e" : "#ffffff"));
+  map.setPaintProperty("arrets-nom", "text-color", on ? "#ffffff" : (DARK ? "#d1d1d6" : "#3a3a3c"));
+  map.setPaintProperty("arrets-nom", "text-halo-color", on ? "rgba(0,0,0,0.75)" : (DARK ? "#000" : "#fff"));
+  map.setPaintProperty("bus-nom", "text-color", on ? "#ffffff" : (DARK ? "#ffffff" : "#1c1c1e"));
+  map.setPaintProperty("bus-nom", "text-halo-color", on ? "rgba(0,0,0,0.8)" : (DARK ? "#000000" : "#ffffff"));
+  map.setSky(on ? { "sky-color": "#7fb2e5", "horizon-color": "#d8e6f2", "fog-color": "#dfe7ee", "sky-horizon-blend": 0.5, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.6 }
+    : DARK ? { "sky-color": "#0b1020", "horizon-color": "#26304a", "fog-color": "#151a26", "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.4 }
+    : { "sky-color": "#8cc3f2", "horizon-color": "#dfeefb", "fog-color": "#eef3f8", "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.7, "fog-ground-blend": 0.5 });
+  applyTerrain();
+}
+
 // Capsule à la couleur de la ligne, bord blanc, petit nez vers l'avant (vers la droite : l'icône est tournée de cap − 90°).
 function capsule(col) {
-  const W = 52, H = 26, c = document.createElement("canvas"); c.width = W; c.height = H;
+  const Q = 3 / 2, W = 52, H = 26, c = document.createElement("canvas"); c.width = W * Q; c.height = H * Q; // dessinée en 3× (avant 2×)
   const g = c.getContext("2d"), r = 9, x = 3, y = 3, w = W - 6, h = H - 6;
+  g.scale(Q, Q);
   g.shadowColor = "rgba(0,0,0,.35)"; g.shadowBlur = 3; g.shadowOffsetY = 1;
   g.beginPath(); g.roundRect(x, y, w, h, r); g.fillStyle = col; g.fill();
   g.shadowColor = "transparent"; g.lineWidth = 2.5; g.strokeStyle = "#ffffff"; g.stroke();
   g.fillStyle = "rgba(255,255,255,.9)"; g.beginPath(); g.moveTo(x + w - 11, y + 6); g.lineTo(x + w - 4, H / 2); g.lineTo(x + w - 11, y + h - 6); g.closePath(); g.fill();
-  return g.getImageData(0, 0, W, H);
+  return g.getImageData(0, 0, W * Q, H * Q);
 }
 
 function linesGeo() {
@@ -601,6 +674,7 @@ function enterCab(key) {
   cab = { key, yaw: 0, yawTo: 0, held: false };
   cab.saved = { center: map.getCenter(), zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() };
   for (const h of ["dragPan", "dragRotate", "scrollZoom", "touchZoomRotate", "doubleClickZoom", "keyboard", "touchPitch"]) map[h].disable();
+  map.setTerrain(null); // la caméra « À bord » suppose un sol plat
   map.setMaxPitch(85); map.setMaxZoom(22); map.setCenterClampedToGround(false);
   document.body.classList.add("in-cab");
   map.setPaintProperty("lignes", "line-opacity", 0.35); map.setPaintProperty("ligne-sel", "line-opacity", 0.45);
@@ -615,6 +689,7 @@ function exitCab(msg) {
   map.setPaintProperty("lignes", "line-opacity", 0.75); map.setPaintProperty("ligne-sel", "line-opacity", 1);
   for (const h of ["dragPan", "dragRotate", "scrollZoom", "touchZoomRotate", "doubleClickZoom", "keyboard", "touchPitch"]) map[h].enable();
   map.setCenterClampedToGround(true);
+  applyTerrain();
   map.jumpTo({ center: here ? [here.lon, here.lat] : back.center, zoom: here ? 16.6 : back.zoom, pitch: is3d ? 58 : 0, bearing: is3d ? map.getBearing() : 0, elevation: 0 });
   map.setMaxPitch(75); map.setMaxZoom(20);
   if (msg) { selected = null; $("count").textContent = msg; } else openBus(key);
@@ -924,6 +999,13 @@ function bindUi() {
     is3d = !is3d;
     $("btn3d").setAttribute("aria-pressed", String(is3d));
     map.easeTo({ pitch: is3d ? 58 : 0, bearing: is3d ? -18 : 0, zoom: is3d ? Math.max(map.getZoom(), 15.6) : map.getZoom(), duration: 900 });
+  };
+  $("btnSat").onclick = () => {
+    if (!map.getLayer("ortho")) return; // carte pas encore chargée
+    const on = !sat;
+    setSat(on);
+    // Première bascule en satellite : on penche la carte pour voir les bâtiments et le relief.
+    if (on && !is3d) $("btn3d").click();
   };
   $("zIn").onclick = () => map.zoomIn();
   $("zOut").onclick = () => map.zoomOut();
